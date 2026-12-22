@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Live Preview: putting the cursor in a cell made formulas read that cell's value twice (`300` became `300300`), so tooltips showed wrong totals, or `#ERR` for a formula cell ([#10](https://github.com/BenRuns/table-calc-plugin/issues/10)).
+- Notes that are visible but not focused when Obsidian starts now get their column/row labels and formula tooltips right away, instead of only after clicking into the note ([#10](https://github.com/BenRuns/table-calc-plugin/issues/10)).
+
 ## 2.3.0
 
 ### Changed
