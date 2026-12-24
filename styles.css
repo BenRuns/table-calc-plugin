@@ -20,17 +20,14 @@ table th.table-calc-row-label {
   padding: 1px 4px;
 }
 
-/* ─── CSV button ─────────────────────────────────────────────── */
+/* ─── CSV button ─────────────────────────────────────────────────
+   The corner must stay a real table cell: display: flex collapses it in
+   Live Preview. "button" in the selectors outranks Obsidian's own button
+   styles, whose fixed height is taller than the column-letter row. */
 
-.table-calc-corner {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  align-items: center;
-  justify-content: center;
-}
-
-.table-calc-csv-btn {
+button.table-calc-csv-btn {
+  height: auto;
+  box-shadow: none;
   font-size: 0.6em;
   font-weight: 700;
   letter-spacing: 0.03em;
@@ -46,20 +43,22 @@ table th.table-calc-row-label {
   transition: opacity 0.15s;
 }
 
-.table-calc-csv-btn:hover {
+button.table-calc-csv-btn:hover {
   opacity: 1;
   color: var(--color-accent);
 }
 
-/* ─── Formula cells ─────────────────────────────────────────── */
+/* ─── Formula cells ─────────────────────────────────────────────
+   "table td" in the selectors here and below outranks Obsidian's
+   ".markdown-rendered td" text color. */
 
-.table-calc-cell {
+table td.table-calc-cell {
   color: var(--color-accent);
   font-variant-numeric: tabular-nums;
   cursor: help;
 }
 
-.table-calc-error-cell {
+table td.table-calc-error-cell {
   color: var(--text-error);
   font-size: 0.85em;
   cursor: help;
@@ -75,15 +74,15 @@ table th.table-calc-row-label {
    neighboring rows). Only a color tint (no content, no layout impact) plus
    a native title-attribute tooltip shows the computed value on hover. */
 
-.table-calc-lp-formula,
-.table-calc-lp-error {
+table td.table-calc-lp-formula,
+table td.table-calc-lp-error {
   cursor: help;
 }
 
-.table-calc-lp-formula {
+table td.table-calc-lp-formula {
   color: var(--color-accent);
 }
 
-.table-calc-lp-error {
+table td.table-calc-lp-error {
   color: var(--text-error);
 }
