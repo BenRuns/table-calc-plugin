@@ -105,7 +105,7 @@ function tableToText(tableEl, settings, mode = 'data') {
     Array.from(row.querySelectorAll('th, td')).forEach((cell, i) => {
       if (i === 0) return; // skip prepended row-number / corner cell
       const formula = cell.getAttribute('data-formula');
-      const val = (useFormulas && formula) ? formula : cell.textContent.trim();
+      const val = (useFormulas && formula) ? formula : cellText(cell);
       cells.push(encode(val));
     });
     if (cells.length) rows.push(cells.join(sep));
@@ -192,6 +192,23 @@ function stripInlineMd(s) {
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
 }
 
+// Reads a table cell's text. While a Live Preview cell is being edited,
+// Obsidian hides its rendered content and appends a nested CodeMirror editor
+// next to it, so td.textContent holds the value twice ("300" reads as
+// "300300", issue #10). Read only the nested editor in that case: it's what
+// the user sees, and it's current while they type.
+const WRAPPING_MD = /^(\*\*|__|~~|==|\*|_|`)(.+)\1$/;
+
+function cellText(cell) {
+  const editor = cell.querySelector('.cm-content');
+  if (!editor) return cell.textContent.trim();
+  // The editor holds Markdown source, where a rendered cell has none. Only
+  // unwrap markers around a whole formula: a "*" inside one is multiplication.
+  let text = editor.textContent.trim();
+  while (WRAPPING_MD.test(text)) text = text.replace(WRAPPING_MD, '$2').trim();
+  return text.startsWith('=') ? text : stripInlineMd(text);
+}
+
 // Maps file path → Set of first-row fingerprints for tables preceded by
 // {{calc}} in that file's source. Used as a fallback in Live Preview mode
 // when DOM traversal cannot find the {{calc}} marker (e.g. CM6 keeps
@@ -240,7 +257,7 @@ function tableFingerprint(tableEl) {
   const cells = Array.from(contentRow.querySelectorAll('th, td'))
     .filter(c => !c.classList.contains('table-calc-corner') &&
                  !c.classList.contains('table-calc-row-label'));
-  return cells.map(c => c.textContent.trim()).filter(Boolean).join('\x00');
+  return cells.map(cellText).filter(Boolean).join('\x00');
 }
 
 // ─── DOM-based marker detection ───────────────────────────────────────────────
@@ -459,11 +476,11 @@ function processTable(tableEl, settings, filePath) {
   const dataCells = row => Array.from(row.querySelectorAll('td'))
     .filter(td => !td.classList.contains('table-calc-row-label'));
 
-  const grid = dataRows.map(row => dataCells(row).map(td => td.textContent.trim()));
+  const grid = dataRows.map(row => dataCells(row).map(cellText));
 
   dataRows.forEach((row) => {
     dataCells(row).forEach((td) => {
-      const text = td.textContent.trim();
+      const text = cellText(td);
       if (!text.startsWith('=')) return;
       const result = evalFormula(text, grid, { twoPartTime: settings.twoPartTime });
       const isErr = typeof result === 'string' && result.startsWith('#');
@@ -601,16 +618,23 @@ class TableCalcPlugin extends Plugin {
       this.app.workspace.on('layout-change', () => {
         const view = this.app.workspace.getActiveViewOfType(MarkdownView);
         if (view && view.file) this.buildFingerprints(view.file);
+        // Panes that are visible but not focused never fire
+        // 'active-leaf-change'. attachObserver() skips ones it already has.
+        this.app.workspace.iterateAllLeaves(leaf => this.attachObserver(leaf));
       })
     );
 
-    this.app.workspace.iterateAllLeaves(leaf => this.attachObserver(leaf));
-
-    // Notes already open when the plugin loads never fire 'file-open'.
-    this.app.workspace.iterateAllLeaves(leaf => {
-      if (leaf.view instanceof MarkdownView && leaf.view.file) {
-        this.fixFileCalcMarkers(leaf.view.file);
-      }
+    // At app startup plugins load before the workspace's panes exist, so wait
+    // for them; otherwise only the focused pane is ever processed (issue #10).
+    // Runs immediately when the plugin is enabled in a running app.
+    this.app.workspace.onLayoutReady(() => {
+      this.app.workspace.iterateAllLeaves(leaf => {
+        this.attachObserver(leaf);
+        // Notes already open when the plugin loads never fire 'file-open'.
+        if (leaf.view instanceof MarkdownView && leaf.view.file) {
+          this.fixFileCalcMarkers(leaf.view.file);
+        }
+      });
     });
 
     this.addCommand({

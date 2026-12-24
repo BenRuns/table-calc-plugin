@@ -188,6 +188,7 @@ function makePlugin(source = '', leaves = []) {
     vault: { cachedRead: async () => source },
     workspace: {
       on: () => {},
+      onLayoutReady: (fn) => fn(),
       iterateAllLeaves: () => {},
       getActiveViewOfType: () => null,
       getLeavesOfType: () => leaves,
@@ -501,4 +502,96 @@ test('recalculateAll re-evaluates already-rendered tables with new settings', ()
 
   assert.equal(sumCell.textContent.trim(), '1:00:00');
   assert.equal(tableEl.querySelectorAll('.table-calc-col-headers').length, 1);
+});
+
+// ─── Issue #10: Live Preview cell being edited / unfocused panes ─────────────
+
+// Mirrors Obsidian 1.15.1's editTableCell(): the rendered wrapper is hidden
+// and a second wrapper holding a nested CodeMirror editor is appended.
+function focusCell(td, source) {
+  const document = td.ownerDocument;
+  const rendered = document.createElement('div');
+  rendered.className = 'table-cell-wrapper';
+  rendered.append(...td.childNodes);
+  rendered.style.display = 'none';
+  const active = document.createElement('div');
+  active.className = 'table-cell-wrapper';
+  active.innerHTML =
+    '<div class="cm-editor"><div class="cm-scroller"><div class="cm-content"><div class="cm-line"></div></div></div></div>';
+  active.querySelector('.cm-line').textContent = source;
+  td.append(rendered, active);
+}
+
+function processWithFocus(cells, focusIndex, source) {
+  const dom = new JSDOM('<!doctype html><body></body>');
+  shimObsidianDomHelpers(dom);
+  const tableEl = makeCalcTable(dom, { reading: false });
+  const tds = [...tableEl.querySelectorAll('td')];
+  cells.forEach((text, i) => {
+    tds[i].textContent = text;
+  });
+  focusCell(tds[focusIndex], source);
+  processTable(tableEl, { copyFormat: 'csv', copyContent: 'values' }, 'test.md');
+  return tds;
+}
+
+test('Live Preview: the cell being edited is read once, not twice (issue #10)', () => {
+  const tds = processWithFocus(['300', '60', '50', '=SUM(A1:C1)'], 0, '300');
+  assert.equal(tds[3].title, '=SUM(A1:C1) = 410');
+});
+
+test('Live Preview: the cell being edited uses the live text, not the stale render', () => {
+  const tds = processWithFocus(['300', '60', '50', '=SUM(A1:C1)'], 0, '**400**');
+  assert.equal(tds[3].title, '=SUM(A1:C1) = 510');
+});
+
+test('Live Preview: a bold formula being edited still evaluates', () => {
+  const tds = processWithFocus(['300', '60', '50', '=SUM(A1:C1)'], 3, '**=SUM(A1:C1)**');
+  assert.equal(tds[3].title, '=SUM(A1:C1) = 410');
+});
+
+test('Live Preview: multiplication in a formula being edited is not treated as emphasis', () => {
+  const tds = processWithFocus(['3', '4', '5', '=A1*(B1+C1)*2'], 3, '=A1*(B1+C1)*2');
+  assert.equal(tds[3].title, '=A1*(B1+C1)*2 = 54');
+});
+
+test('onload: panes that only exist once the layout is ready are all observed (issue #10)', async () => {
+  const leaves = [];
+  const handlers = {};
+  let layoutReady;
+  const plugin = new TableCalcPlugin();
+  plugin.app = {
+    workspace: {
+      on: (name, fn) => {
+        handlers[name] = fn;
+      },
+      onLayoutReady: (fn) => {
+        layoutReady = fn;
+      },
+      iterateAllLeaves: (fn) => leaves.forEach(fn),
+      getActiveViewOfType: () => null,
+    },
+  };
+  Object.assign(plugin, {
+    loadData: async () => ({}),
+    addSettingTab() {},
+    registerMarkdownPostProcessor() {},
+    registerEvent() {},
+    addCommand() {},
+  });
+  const attached = [];
+  plugin.attachObserver = (leaf) => attached.push(leaf);
+
+  await plugin.onload();
+  leaves.push({ id: 'focused' }, { id: 'unfocused' });
+  layoutReady();
+  assert.deepEqual(
+    attached.map((l) => l.id),
+    ['focused', 'unfocused'],
+  );
+
+  attached.length = 0;
+  leaves.push({ id: 'new split' });
+  handlers['layout-change']();
+  assert.ok(attached.some((l) => l.id === 'new split'));
 });
